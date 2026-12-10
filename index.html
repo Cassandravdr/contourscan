@@ -247,7 +247,10 @@
       cursor: pointer;
       white-space: nowrap;
     }
+    @page { size: A4 portrait; margin: 0; }
     @media print {
+      body { display: block !important; min-height: 0 !important; }
+      #a4Svg { width: 210mm !important; height: 296mm !important; }
       body { background: #fff !important; color: #000 !important; padding: 0; }
       header, .steps, .no-print { display: none !important; }
       main { max-width: none; padding: 0; margin: 0; }
@@ -436,6 +439,7 @@
     let pxPerMm = 5; // 5 pixels per mm in rectified space
     let contourPointsMm = []; // [{x, y}] centered around (0,0) in mm
     let seedPoint = null;
+    let lastContourPx = null;
     let stream = null;
 
     const stepBtns = document.querySelectorAll('.step-btn');
@@ -447,7 +451,7 @@
         b.classList.toggle('active', idx + 1 === n);
       });
       if (n === 2) drawCalib();
-      if (n === 3) drawContourView();
+      if (n === 3) drawContourView(lastContourPx);
     }
     stepBtns.forEach(b => b.addEventListener('click', () => goStep(Number(b.dataset.step))));
 
@@ -809,6 +813,7 @@
       outCtx.putImageData(outData, 0, 0);
       seedPoint = null;
       contourPointsMm = [];
+      lastContourPx = null;
       document.getElementById('statusBadge').textContent = 'Gekalibreerd (1:1)';
       goStep(3);
     });
@@ -832,6 +837,7 @@
     document.getElementById('clearContourBtn').addEventListener('click', () => {
       seedPoint = null;
       contourPointsMm = [];
+      lastContourPx = null;
       document.getElementById('widthMm').textContent = '— mm';
       document.getElementById('heightMm').textContent = '— mm';
       drawContourView();
@@ -930,6 +936,7 @@
         y: (p.y - midY) / pxPerMm
       }));
 
+      lastContourPx = finalPx;
       drawContourView(finalPx);
     }
 
@@ -990,8 +997,7 @@
       const clone = svgEl.cloneNode(true);
       clone.setAttribute('width', '210mm');
       clone.setAttribute('height', '297mm');
-      const xml = '<?xml version="1.0" encoding="UTF-8"?>
-' + new XMLSerializer().serializeToString(clone);
+      const xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
       const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
