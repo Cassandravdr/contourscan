@@ -340,7 +340,15 @@
         <h2>Stap 3: Omtrek van de stoma bepalen</h2>
         <p>Tik op de stoma. Sleep daarna de witte punten precies op de rand bij de huid. Hulpmiddel, geen medisch meetinstrument: controleer de maat met je stomaverpleegkundige.</p>
 
-        <canvas id="contourCanvas" class="work-canvas"></canvas>
+        <div id="zoomWrap" style="overflow:hidden; border-radius:12px;">
+          <canvas id="contourCanvas" class="work-canvas"></canvas>
+        </div>
+        <div class="slider-row" style="margin-top:12px;">
+          <label for="viewZoom">Inzoomen</label>
+          <input type="range" id="viewZoom" min="1" max="6" step="0.01" value="1" />
+          <span id="viewZoomVal">1×</span>
+        </div>
+        <p>Knijp met twee vingers om te zoomen. Ingezoomd verschuif je de foto door naast de witte punten te slepen.</p>
 
         <div class="slider-row" style="margin-top:12px;">
           <span>Gevoeligheid</span>
@@ -934,6 +942,7 @@
       lastContourPx = null;
       document.getElementById('statusBadge').textContent = 'Gekalibreerd (1:1)';
       goStep(3);
+      setViewZoom(1);
     });
 
     // Stap 3: Automatische omtrekdetectie op tikpunt (Region Growing + Radial Boundary)
@@ -1019,30 +1028,100 @@
     }
 
     let dragPoint = -1;
+    let pan = null; // verschuiven van de ingezoomde foto
+    const zoomWrap = document.getElementById('zoomWrap');
+    const viewZoom = document.getElementById('viewZoom');
     const screenScale = () => contourCanvas.width / (contourCanvas.getBoundingClientRect().width || contourCanvas.width);
+
+    function setViewZoom(z) {
+      const old = contourCanvas.clientWidth || 1;
+      const cx = (zoomWrap.scrollLeft + zoomWrap.clientWidth / 2) / old;
+      const cy = (zoomWrap.scrollTop + zoomWrap.clientHeight / 2) / old;
+      viewZoom.value = z;
+      document.getElementById('viewZoomVal').textContent = `${z}×`;
+      contourCanvas.style.width = `${z * 100}%`;
+      const now = contourCanvas.clientWidth;
+      zoomWrap.scrollLeft = cx * now - zoomWrap.clientWidth / 2;
+      zoomWrap.scrollTop = cy * now - zoomWrap.clientHeight / 2;
+      drawContourView(lastContourPx);
+    }
+    viewZoom.addEventListener('input', () => setViewZoom(Number(viewZoom.value)));
+
+    const fingers = new Map();
+    let pinch = null;
+    let beforeDrag = null;
+    const twoFingers = () => {
+      const [a, b] = [...fingers.values()];
+      const r = zoomWrap.getBoundingClientRect();
+      return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+    };
+
     contourCanvas.addEventListener('pointerdown', (e) => {
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      contourCanvas.setPointerCapture(e.pointerId);
+      if (fingers.size > 1) {
+        // Tweede vinger: stop met slepen en zet een per ongeluk verschoven punt terug
+        if (dragPoint !== -1 && beforeDrag) setContour(beforeDrag);
+        dragPoint = -1;
+        pan = null;
+        const t = twoFingers(), width = contourCanvas.clientWidth;
+        // px, py: de plek in de foto tussen de vingers
+        pinch = { d: t.d, z: Number(viewZoom.value), px: (zoomWrap.scrollLeft + t.x) / width, py: (zoomWrap.scrollTop + t.y) / width };
+        return;
+      }
+      beforeDrag = lastContourPx;
       const pos = getCanvasPos(contourCanvas, e);
-      if (!lastContourPx) { seedPoint = pos; detectContour(pos.x, pos.y); return; }
       let min = 22 * screenScale();
       dragPoint = -1;
-      lastContourPx.forEach((p, i) => {
+      (lastContourPx || []).forEach((p, i) => {
         const d = Math.hypot(p.x - pos.x, p.y - pos.y);
         if (d < min) { min = d; dragPoint = i; }
       });
-      if (dragPoint !== -1) contourCanvas.setPointerCapture(e.pointerId);
+      pan = dragPoint === -1 ? { x: e.clientX, y: e.clientY, left: zoomWrap.scrollLeft, top: zoomWrap.scrollTop, moved: false } : null;
     });
     contourCanvas.addEventListener('pointermove', (e) => {
-      if (dragPoint === -1 || !lastContourPx) return;
-      const pts = lastContourPx.slice();
-      pts[dragPoint] = getCanvasPos(contourCanvas, e);
-      setContour(pts);
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) {
+        if (fingers.size < 2) return;
+        const t = twoFingers();
+        setViewZoom(Math.round(Math.max(1, Math.min(6, pinch.z * t.d / pinch.d)) * 100) / 100);
+        const width = contourCanvas.clientWidth;
+        zoomWrap.scrollLeft = pinch.px * width - t.x;
+        zoomWrap.scrollTop = pinch.py * width - t.y;
+        return;
+      }
+      if (dragPoint !== -1 && lastContourPx) {
+        const pts = lastContourPx.slice();
+        pts[dragPoint] = getCanvasPos(contourCanvas, e);
+        setContour(pts);
+      } else if (pan) {
+        const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+        if (Math.hypot(dx, dy) > 8) pan.moved = true;
+        zoomWrap.scrollLeft = pan.left - dx;
+        zoomWrap.scrollTop = pan.top - dy;
+      }
     });
-    ['pointerup', 'pointercancel'].forEach(t => contourCanvas.addEventListener(t, () => dragPoint = -1));
+    const liftFinger = (e) => {
+      fingers.delete(e.pointerId);
+      if (!fingers.size) pinch = null;
+    };
+    contourCanvas.addEventListener('pointerup', (e) => {
+      liftFinger(e);
+      // Een tik zonder schuiven start de herkenning
+      if (pan && !pan.moved && !lastContourPx) {
+        seedPoint = getCanvasPos(contourCanvas, e);
+        detectContour(seedPoint.x, seedPoint.y);
+      }
+      dragPoint = -1;
+      pan = null;
+    });
+    contourCanvas.addEventListener('pointercancel', (e) => { liftFinger(e); dragPoint = -1; pan = null; });
 
     function drawContourView(pxPts = null) {
       contourCanvas.width = rectifiedCanvas.width;
       contourCanvas.height = rectifiedCanvas.height;
       ctCtx.drawImage(rectifiedCanvas, 0, 0);
+      zoomWrap.style.aspectRatio = `${contourCanvas.width} / ${contourCanvas.height}`;
 
       if (seedPoint && !pxPts) {
         ctCtx.fillStyle = '#38bdf8';
