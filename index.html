@@ -318,7 +318,7 @@
     <section id="step2" class="panel">
       <div class="card">
         <h2>Stap 2: Perspectief & maat kalibreren</h2>
-        <p>Kies je referentieobject en sleep de <strong>4 gekleurde hoeken</strong> precies op de 4 hoeken van de pas of het A4-vel.</p>
+        <p>Kies je referentieobject en controleer of de <strong>4 gekleurde hoeken</strong> precies staan. Zo niet, sleep ze op de hoeken van de pas of het A4-vel.</p>
 
         <div class="ref-toggle">
           <div class="ref-opt active" data-ref="card">Bankpas (85,6 × 54,0 mm)</div>
@@ -596,6 +596,115 @@
       ]);
     });
 
+    // Zoekt de vier hoeken van de pas of het A4-vel; geeft null als het niet lukt
+    function findReference(data, w, h, ratio) {
+      const g = new Float32Array(w * h);
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        let m = 0;
+        for (let c = 0; c < 3; c++) {
+          const i = (y * w + x) * 4 + c;
+          m = Math.max(m, Math.hypot(data[i + 4] - data[i - 4], data[i + w * 4] - data[i - w * 4]));
+        }
+        g[y * w + x] = m;
+      }
+      const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      const area = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.y - b.x * a.y; }, 0)) / 2;
+      const half = pts => { const r = []; for (const p of pts) { while (r.length > 1 && cross(r[r.length - 2], r[r.length - 1], p) <= 0) r.pop(); r.push(p); } r.pop(); return r; };
+      let best = null, bestScore = 0;
+      for (const t of [14, 28, 50]) {
+        const seen = new Uint8Array(w * h);
+        for (let start = 0; start < w * h; start++) {
+          if (seen[start] || g[start] >= t) continue;
+          const stack = [start], rows = new Map();
+          let n = 0, border = false;
+          seen[start] = 1;
+          while (stack.length) {
+            const i = stack.pop(), x = i % w, y = (i / w) | 0;
+            n++;
+            if (x < 3 || y < 3 || x > w - 4 || y > h - 4) border = true;
+            const r = rows.get(y);
+            if (!r) rows.set(y, [x, x]); else { r[0] = Math.min(r[0], x); r[1] = Math.max(r[1], x); }
+            for (const j of [i - 1, i + 1, i - w, i + w]) {
+              if (j >= 0 && j < w * h && !seen[j] && g[j] < t) { seen[j] = 1; stack.push(j); }
+            }
+          }
+          if (border || n < w * h * 0.02) continue;
+          const pts = [];
+          rows.forEach((r, y) => pts.push({ x: r[0], y }, { x: r[1], y }));
+          pts.sort((a, b) => a.x - b.x || a.y - b.y);
+          const hull = half(pts).concat(half(pts.slice().reverse()));
+          const q = hull.slice();
+          while (q.length > 4) {
+            let k = 0, min = Infinity;
+            q.forEach((p, i) => {
+              const a = Math.abs(cross(q[(i - 1 + q.length) % q.length], p, q[(i + 1) % q.length]));
+              if (a < min) { min = a; k = i; }
+            });
+            q.splice(k, 1);
+          }
+          if (q.length < 4) continue;
+          // Pas per zijde een lijn op de rand (afgeronde hoeken tellen niet mee)
+          const lines = q.map((a, i) => {
+            const b = q[(i + 1) % 4], len = Math.hypot(b.x - a.x, b.y - a.y);
+            const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+            const near = [];
+            hull.forEach((p, k) => {
+              const s = hull[(k + 1) % hull.length], steps = Math.ceil(Math.hypot(s.x - p.x, s.y - p.y)) || 1;
+              for (let j = 0; j < steps; j++) {
+                const x = p.x + (s.x - p.x) * j / steps, y = p.y + (s.y - p.y) * j / steps;
+                const along = ((x - a.x) * ux + (y - a.y) * uy) / len;
+                if (along > 0.15 && along < 0.85 && Math.abs((x - a.x) * uy - (y - a.y) * ux) < 5) near.push({ x, y });
+              }
+            });
+            if (near.length < 2) near.push(a, b);
+            const mx = near.reduce((s, p) => s + p.x, 0) / near.length;
+            const my = near.reduce((s, p) => s + p.y, 0) / near.length;
+            let xx = 0, yy = 0, xy = 0;
+            near.forEach(p => { xx += (p.x - mx) ** 2; yy += (p.y - my) ** 2; xy += (p.x - mx) * (p.y - my); });
+            const ang = Math.atan2(2 * xy, xx - yy) / 2, dx = Math.cos(ang), dy = Math.sin(ang);
+            let nx = -dy, ny = dx;
+            const cx = (q[0].x + q[2].x) / 2, cy = (q[0].y + q[2].y) / 2;
+            if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+            // 1,5 px naar buiten: het gebied stopt net binnen de echte rand
+            return { x: mx + nx * 1.5, y: my + ny * 1.5, dx, dy };
+          });
+          const c = lines.map((l, i) => {
+            const p = lines[(i + 3) % 4];
+            const s = ((l.x - p.x) * l.dy - (l.y - p.y) * l.dx) / (p.dx * l.dy - p.dy * l.dx);
+            return { x: p.x + p.dx * s, y: p.y + p.dy * s };
+          });
+          if (c.some(p => !isFinite(p.x + p.y) || p.x < 0 || p.y < 0 || p.x > w || p.y > h)) continue;
+          const side = i => Math.hypot(c[(i + 1) % 4].x - c[i].x, c[(i + 1) % 4].y - c[i].y);
+          const a = side(0) + side(2), b = side(1) + side(3);
+          const err = Math.abs(Math.max(a, b) / Math.min(a, b) / ratio - 1);
+          const fit = area(hull) / area(c);
+          if (err > 0.18 || fit < 0.9 || fit > 1.08 || n / area(c) < 0.5) continue;
+          const score = Math.sqrt(area(c)) * (1 - 3 * Math.abs(1 - fit)) * (1 - 2 * err);
+          if (score > bestScore) { bestScore = score; best = c; }
+        }
+      }
+      if (!best) return null;
+      // Volgorde: linksboven, rechtsboven, rechtsonder, linksonder
+      const mx = best.reduce((s, p) => s + p.x, 0) / 4, my = best.reduce((s, p) => s + p.y, 0) / 4;
+      best.sort((a, b) => Math.atan2(a.y - my, a.x - mx) - Math.atan2(b.y - my, b.x - mx));
+      const first = best.reduce((k, p, i) => p.x + p.y < best[k].x + best[k].y ? i : k, 0);
+      return best.slice(first).concat(best.slice(0, first));
+    }
+
+    function autoDetect() {
+      const k = Math.min(1, 600 / Math.max(sourceImg.width, sourceImg.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(sourceImg.width * k);
+      c.height = Math.round(sourceImg.height * k);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(sourceImg, 0, 0, c.width, c.height);
+      const found = findReference(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height,
+        refType === 'card' ? 85.6 / 53.98 : 297 / 210);
+      if (found) corners = found.map(p => ({ x: p.x / k, y: p.y / k }));
+      document.getElementById('statusBadge').textContent = found ? 'Herkend: controleer hoeken' : 'Niet herkend: sleep hoeken';
+      return !!found;
+    }
+
     function loadImageFromDataUrl(url, presetCorners = null) {
       sourceImg = new Image();
       sourceImg.onload = () => {
@@ -607,7 +716,7 @@
           { x: w * 0.48, y: h * 0.72 },
           { x: w * 0.15, y: h * 0.72 }
         ];
-        document.getElementById('statusBadge').textContent = 'Foto geladen';
+        autoDetect();
         goStep(2);
       };
       sourceImg.src = url;
@@ -619,6 +728,7 @@
         document.querySelectorAll('.ref-opt').forEach(o => o.classList.remove('active'));
         opt.classList.add('active');
         refType = opt.dataset.ref;
+        autoDetect();
         drawCalib();
       });
     });
