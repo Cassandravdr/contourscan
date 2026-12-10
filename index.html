@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ContourScan" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <title>ContourScan 1:1 — Omtrek Scannen & Printen</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      padding: 14px 16px;
+      background: #0b1120;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    header h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.2px; }
+    header span.badge {
+      font-size: 11px;
+      background: rgba(56,189,248,0.15);
+      color: var(--accent);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 10px 14px;
+      background: #0f172a;
+      border-bottom: 1px solid #1e293b;
+    }
+    .step-btn {
+      background: var(--card);
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 8px 4px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .step-btn.active {
+      background: rgba(56,189,248,0.15);
+      border-color: var(--accent);
+      color: var(--text);
+    }
+    .step-btn.done { color: var(--green); }
+    main {
+      flex: 1;
+      padding: 14px;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+      border: 1px solid #293548;
+    }
+    .card h2 { font-size: 15px; margin: 0 0 6px; }
+    .card p { font-size: 13px; color: var(--muted); margin: 0 0 12px; line-height: 1.45; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    button.btn {
+      flex: 1;
+      min-width: 120px;
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--card-2);
+      color: var(--text);
+      transition: transform 0.08s, opacity 0.15s;
+    }
+    button.btn:active { transform: scale(0.98); }
+    button.btn.primary { background: var(--accent); color: #082f49; }
+    button.btn.success { background: var(--green); color: #022c22; }
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .camera-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3/4;
+      background: #020617;
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 12px;
+      border: 1px solid #334155;
+    }
+    video#video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform-origin: center center;
+    }
+    .level-hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .level-ring {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      border: 2px dashed rgba(255,255,255,0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.15s;
+    }
+    .level-ring.ok { border-color: var(--green); border-style: solid; }
+    .level-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--amber);
+      transition: transform 0.08s linear, background-color 0.15s;
+    }
+    .level-ring.ok .level-dot { background: var(--green); }
+    .hud-label {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(15,23,42,0.75);
+      padding: 6px 10px;
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+    canvas.work-canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 12px;
+      background: #020617;
+      touch-action: none;
+      border: 1px solid #334155;
+    }
+    .ref-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .ref-opt {
+      padding: 10px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+    }
+    .ref-opt.active {
+      border-color: var(--accent);
+      color: var(--text);
+      background: rgba(56,189,248,0.12);
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .stat-box {
+      background: #0f172a;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #293548;
+    }
+    .stat-box .lbl { font-size: 11px; color: var(--muted); }
+    .stat-box .val { font-size: 18px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+    #installBanner {
+      display: none;
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    #installBanner button {
+      background: #fff;
+      color: #0369a1;
+      border: none;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    @media print {
+      body { background: #fff !important; color: #000 !important; padding: 0; }
+      header, .steps, .no-print { display: none !important; }
+      main { max-width: none; padding: 0; margin: 0; }
+      .panel { display: none !important; }
+      #step4 { display: block !important; }
+      .card { border: none; background: #fff; padding: 0; margin: 0; }
+      #printPreviewWrap { box-shadow: none !important; border: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ContourScan 1:1</h1>
+    <span class="badge" id="statusBadge">Klaar voor scan</span>
+  </header>
+
+  <nav class="steps">
+    <button class="step-btn active" data-step="1">1. Foto</button>
+    <button class="step-btn" data-step="2">2. Hoekpunten</button>
+    <button class="step-btn" data-step="3">3. Omtrek</button>
+    <button class="step-btn" data-step="4">4. 1:1 Print</button>
+  </nav>
+
+  <main>
+    <div id="installBanner">
+      <span>Installeer op je beginscherm als app</span>
+      <button id="installBtn">Installeren</button>
+    </div>
+
+    <!-- STAP 1: FOTO / CAMERA -->
+    <section id="step1" class="panel active">
+      <div class="card">
+        <h2>Stap 1: Leg teen + referentie vast</h2>
+        <p>Leg je teen op een vlakke ondergrond naast een <strong>bankpas</strong> of op een <strong>A4-vel</strong>. Houd de telefoon recht erboven tot de waterpas groen is en zoom in om bolling te voorkomen.</p>
+
+        <div class="camera-box" id="cameraBox" style="display:none;">
+          <video id="video" playsinline autoplay muted></video>
+          <div class="hud-label">
+            <span id="tiltText">Waterpas: activeer sensor</span>
+            <span id="zoomLabel">Zoom: 1.5x</span>
+          </div>
+          <div class="level-hud">
+            <div class="level-ring" id="levelRing">
+              <div class="level-dot" id="levelDot"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="zoomControls" style="display:none;" class="slider-row">
+          <span>Zoom</span>
+          <input type="range" id="zoomSlider" min="1" max="3" step="0.1" value="1.5" />
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary" id="startCamBtn">Start Camera</button>
+          <button class="btn success" id="snapBtn" style="display:none;">Foto Maken</button>
+          <button class="btn" id="uploadTriggerBtn">Kies Foto</button>
+          <button class="btn" id="demoBtn">Test Voorbeeld</button>
+        </div>
+        <input type="file" id="fileInput" accept="image/*" style="display:none;" />
+      </div>
+    </section>
+
+    <!-- STAP 2: KALIBREREN -->
+    <section id="step2" class="panel">
+      <div class="card">
+        <h2>Stap 2: Perspectief & maat kalibreren</h2>
+        <p>Kies je referentieobject en sleep de <strong>4 gekleurde hoeken</strong> precies op de 4 hoeken van de pas of het A4-vel.</p>
+
+        <div class="ref-toggle">
+          <div class="ref-opt active" data-ref="card">Bankpas (85,6 × 54,0 mm)</div>
+          <div class="ref-opt" data-ref="a4">A4-vel (210 × 297 mm)</div>
+        </div>
+
+        <canvas id="calibCanvas" class="work-canvas"></canvas>
+
+        <div class="btn-row" style="margin-top:12px;">
+          <button class="btn" onclick="goStep(1)">Terug</button>
+          <button class="btn primary" id="rectifyBtn">Plattrekken & Doorgaan</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAP 3: OMTREK BEPALEN -->
+    <section id="step3" class="panel">
+      <div class="card">
+        <h2>Stap 3: Omtrek van de teen isoleren</h2>
+        <p>Tik op het midden van de teen voor automatische omtrekdetectie, of pas de drempelwaarde aan tot de groene lijn strak om de teen ligt.</p>
+
+        <canvas id="contourCanvas" class="work-canvas"></canvas>
+
+        <div class="slider-row" style="margin-top:12px;">
+          <span>Gevoeligheid</span>
+          <input type="range" id="threshSlider" min="10" max="110" value="42" />
+          <span id="threshVal">42</span>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="lbl">Gemeten Breedte</div>
+            <div class="val" id="widthMm">— mm</div>
+          </div>
+          <div class="stat-box">
+            <div class="lbl">Gemeten Lengte</div>
+            <div class="val" id="heightMm">— mm</div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn" onclick="goStep(2)">Terug</button>
+          <button class="btn" id="clearContourBtn">Opnieuw tikken</button>
+          <button class="btn primary" id="toExportBtn">Naar 1:1 Print</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAP 4: 1:1 PRINT & EXPORT -->
+    <section id="step4" class="panel">
+      <div class="card">
+        <div class="no-print">
+          <h2>Stap 4: Printen op 100% ware grootte</h2>
+          <p>Zet bij het afdrukken de schaal op <strong>100% / Werkelijke grootte</strong>. Meet na het printen het controlevierkant na (moet exact <strong>50 × 50 mm</strong> zijn).</p>
+        </div>
+
+        <div id="printPreviewWrap" style="background:#fff; border-radius:10px; overflow:hidden; border:1px solid #334155;">
+          <svg id="a4Svg" viewBox="0 0 210 297" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block; background:#fff;">
+            <rect x="0" y="0" width="210" height="297" fill="#ffffff" />
+            <!-- Kalibratie vierkant 50x50 mm -->
+            <g transform="translate(15, 15)">
+              <rect x="0" y="0" width="50" height="50" fill="none" stroke="#0f172a" stroke-width="0.5" />
+              <line x1="0" y1="25" x2="50" y2="25" stroke="#94a3b8" stroke-width="0.25" stroke-dasharray="1.5,1.5" />
+              <line x1="25" y1="0" x2="25" y2="50" stroke="#94a3b8" stroke-width="0.25" stroke-dasharray="1.5,1.5" />
+              <text x="25" y="55" font-family="sans-serif" font-size="3.4" text-anchor="middle" fill="#0f172a" font-weight="bold">CONTROLE: 50 × 50 mm</text>
+            </g>
+            <!-- Titel & Maten -->
+            <text x="195" y="22" font-family="sans-serif" font-size="4.5" text-anchor="end" fill="#0f172a" font-weight="bold">ContourScan 1:1 Omtrek</text>
+            <text id="svgDimsText" x="195" y="28" font-family="sans-serif" font-size="3.6" text-anchor="end" fill="#475569">Breedte: — mm | Lengte: — mm</text>
+            <text x="195" y="33" font-family="sans-serif" font-size="3.0" text-anchor="end" fill="#64748b">Print op 100% schaal (geen passend maken)</text>
+
+            <!-- Omtrek pad (gecentreerd op A4) -->
+            <g id="contourGroup" transform="translate(105, 165)">
+              <path id="svgContourPath" d="" fill="rgba(14, 165, 233, 0.08)" stroke="#0284c7" stroke-width="0.6" stroke-linejoin="round" />
+              <g id="dimLines"></g>
+            </g>
+          </svg>
+        </div>
+
+        <div class="btn-row no-print" style="margin-top:12px;">
+          <button class="btn" onclick="goStep(3)">Terug</button>
+          <button class="btn primary" id="downloadSvgBtn">Download 1:1 SVG</button>
+          <button class="btn success" onclick="window.print()">Direct Printen (1:1)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Service Worker registratie voor PWA
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    // Installatie-prompt op Android / Chrome
+    let deferredPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      document.getElementById('installBanner').style.display = 'flex';
+    });
+    document.getElementById('installBtn').addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      document.getElementById('installBanner').style.display = 'none';
+    });
+
+    // State
+    let sourceImg = new Image();
+    let refType = 'card'; // 'card' (85.6 x 54.0 mm) of 'a4' (210 x 297 mm)
+    let corners = []; // [{x,y}, ...] in sourceImg coords
+    let draggingCorner = -1;
+    let rectifiedCanvas = document.createElement('canvas');
+    let pxPerMm = 5; // 5 pixels per mm in rectified space
+    let contourPointsMm = []; // [{x, y}] centered around (0,0) in mm
+    let seedPoint = null;
+    let stream = null;
+
+    const stepBtns = document.querySelectorAll('.step-btn');
+    function goStep(n) {
+      document.querySelectorAll('.panel').forEach((p, idx) => {
+        p.classList.toggle('active', idx + 1 === n);
+      });
+      stepBtns.forEach((b, idx) => {
+        b.classList.toggle('active', idx + 1 === n);
+      });
+      if (n === 2) drawCalib();
+      if (n === 3) drawContourView();
+    }
+    stepBtns.forEach(b => b.addEventListener('click', () => goStep(Number(b.dataset.step))));
+
+    // Camera + Waterpas
+    const video = document.getElementById('video');
+    const zoomSlider = document.getElementById('zoomSlider');
+    const zoomLabel = document.getElementById('zoomLabel');
+
+    zoomSlider.addEventListener('input', () => {
+      const z = Number(zoomSlider.value);
+      zoomLabel.textContent = `Zoom: ${z.toFixed(1)}x`;
+      video.style.transform = `scale(${z})`;
+    });
+
+    function initOrientation() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(res => {
+          if (res === 'granted') window.addEventListener('deviceorientation', handleTilt);
+        }).catch(() => {});
+      } else {
+        window.addEventListener('deviceorientation', handleTilt);
+      }
+    }
+
+    function handleTilt(e) {
+      if (e.beta === null || e.gamma === null) return;
+      const beta = Math.max(-30, Math.min(30, e.beta));
+      const gamma = Math.max(-30, Math.min(30, e.gamma));
+      const dot = document.getElementById('levelDot');
+      const ring = document.getElementById('levelRing');
+      const txt = document.getElementById('tiltText');
+      dot.style.transform = `translate(${gamma * 1.2}px, ${beta * 1.2}px)`;
+      const ok = Math.abs(e.beta) < 2.5 && Math.abs(e.gamma) < 2.5;
+      ring.classList.toggle('ok', ok);
+      txt.textContent = ok ? 'Waterpas: PERFECT (0°)' : `Hoek: ${Math.round(Math.hypot(e.beta, e.gamma))}° (houd vlak)`;
+    }
+
+    document.getElementById('startCamBtn').addEventListener('click', async () => {
+      initOrientation();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 2560 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        document.getElementById('cameraBox').style.display = 'block';
+        document.getElementById('zoomControls').style.display = 'flex';
+        document.getElementById('snapBtn').style.display = 'inline-block';
+        document.getElementById('startCamBtn').textContent = 'Camera Actief';
+        video.style.transform = `scale(${zoomSlider.value})`;
+      } catch (err) {
+        alert('Geen cameratoegang beschikbaar. Gebruik "Kies Foto" of "Test Voorbeeld".');
+      }
+    });
+
+    document.getElementById('snapBtn').addEventListener('click', () => {
+      const z = Number(zoomSlider.value);
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const cw = vw / z;
+      const ch = vh / z;
+      const sx = (vw - cw) / 2;
+      const sy = (vh - ch) / 2;
+      const cap = document.createElement('canvas');
+      cap.width = cw;
+      cap.height = ch;
+      cap.getContext('2d').drawImage(video, sx, sy, cw, ch, 0, 0, cw, ch);
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      loadImageFromDataUrl(cap.toDataURL('image/jpeg', 0.92));
+    });
+
+    document.getElementById('uploadTriggerBtn').addEventListener('click', () => {
+      document.getElementById('fileInput').click();
+    });
+    document.getElementById('fileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => loadImageFromDataUrl(ev.target.result);
+      reader.readAsDataURL(file);
+    });
+
+    // Ingebouwde realistische demo (bankpas + teen)
+    document.getElementById('demoBtn').addEventListener('click', () => {
+      const c = document.createElement('canvas');
+      c.width = 900;
+      c.height = 1100;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 0, c.width, c.height);
+      // Subtiele tafeltextuur
+      ctx.fillStyle = '#cbd5e1';
+      for (let i = 0; i < 400; i++) {
+        ctx.fillRect((i * 73) % 900, (i * 137) % 1100, 3, 3);
+      }
+      // Bankpas links (licht perspectief)
+      ctx.save();
+      ctx.fillStyle = '#1e3a8a';
+      ctx.beginPath();
+      ctx.moveTo(120, 320);
+      ctx.lineTo(395, 310);
+      ctx.lineTo(405, 745);
+      ctx.lineTo(110, 755);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(160, 440, 55, 42);
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('BANKPAS REF', 150, 380);
+      ctx.restore();
+
+      // Teenvorm rechts
+      ctx.save();
+      ctx.fillStyle = '#d99b78';
+      ctx.shadowColor = 'rgba(0,0,0,0.22)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetX = 8;
+      ctx.shadowOffsetY = 10;
+      ctx.beginPath();
+      ctx.moveTo(545, 760);
+      ctx.bezierCurveTo(510, 620, 515, 430, 565, 365);
+      ctx.bezierCurveTo(605, 315, 675, 320, 705, 380);
+      ctx.bezierCurveTo(735, 450, 725, 630, 695, 760);
+      ctx.closePath();
+      ctx.fill();
+      // Nagel
+      ctx.shadowColor = 'transparent';
+      ctx.fillStyle = '#f3d1be';
+      ctx.beginPath();
+      ctx.ellipse(630, 395, 44, 34, 0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      refType = 'card';
+      document.querySelectorAll('.ref-opt').forEach(el => el.classList.toggle('active', el.dataset.ref === 'card'));
+      loadImageFromDataUrl(c.toDataURL('image/png'), [
+        { x: 120, y: 320 },
+        { x: 395, y: 310 },
+        { x: 405, y: 745 },
+        { x: 110, y: 755 }
+      ]);
+    });
+
+    function loadImageFromDataUrl(url, presetCorners = null) {
+      sourceImg = new Image();
+      sourceImg.onload = () => {
+        const w = sourceImg.width;
+        const h = sourceImg.height;
+        corners = presetCorners || [
+          { x: w * 0.15, y: h * 0.25 },
+          { x: w * 0.48, y: h * 0.25 },
+          { x: w * 0.48, y: h * 0.72 },
+          { x: w * 0.15, y: h * 0.72 }
+        ];
+        document.getElementById('statusBadge').textContent = 'Foto geladen';
+        goStep(2);
+      };
+      sourceImg.src = url;
+    }
+
+    // Stap 2: Referentie keuze & hoekpunten slepen
+    document.querySelectorAll('.ref-opt').forEach(opt => {
+      opt.addEventListener('click', () => {
+        document.querySelectorAll('.ref-opt').forEach(o => o.classList.remove('active'));
+        opt.classList.add('active');
+        refType = opt.dataset.ref;
+        drawCalib();
+      });
+    });
+
+    const calibCanvas = document.getElementById('calibCanvas');
+    const cCtx = calibCanvas.getContext('2d');
+
+    function drawCalib() {
+      if (!sourceImg.width) return;
+      calibCanvas.width = sourceImg.width;
+      calibCanvas.height = sourceImg.height;
+      cCtx.drawImage(sourceImg, 0, 0);
+
+      // Donkere overlay buiten kader
+      cCtx.save();
+      cCtx.strokeStyle = '#38bdf8';
+      cCtx.lineWidth = Math.max(3, sourceImg.width / 220);
+      cCtx.beginPath();
+      corners.forEach((p, i) => i === 0 ? cCtx.moveTo(p.x, p.y) : cCtx.lineTo(p.x, p.y));
+      cCtx.closePath();
+      cCtx.fillStyle = 'rgba(56, 189, 248, 0.15)';
+      cCtx.fill();
+      cCtx.stroke();
+
+      const r = Math.max(16, sourceImg.width / 35);
+      const colors = ['#ef4444', '#f59e0b', '#10b981', '#38bdf8'];
+      corners.forEach((p, i) => {
+        cCtx.beginPath();
+        cCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        cCtx.fillStyle = colors[i];
+        cCtx.fill();
+        cCtx.lineWidth = 3;
+        cCtx.strokeStyle = '#fff';
+        cCtx.stroke();
+      });
+      cCtx.restore();
+    }
+
+    function getCanvasPos(canvas, evt) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    function startDrag(e) {
+      const pos = getCanvasPos(calibCanvas, e);
+      const hitR = Math.max(36, sourceImg.width / 16);
+      draggingCorner = corners.findIndex(p => Math.hypot(p.x - pos.x, p.y - pos.y) < hitR);
+      if (draggingCorner !== -1) e.preventDefault();
+    }
+    function moveDrag(e) {
+      if (draggingCorner === -1) return;
+      e.preventDefault();
+      const pos = getCanvasPos(calibCanvas, e);
+      corners[draggingCorner] = {
+        x: Math.max(0, Math.min(sourceImg.width, pos.x)),
+        y: Math.max(0, Math.min(sourceImg.height, pos.y))
+      };
+      drawCalib();
+    }
+    function endDrag() { draggingCorner = -1; }
+
+    calibCanvas.addEventListener('mousedown', startDrag);
+    calibCanvas.addEventListener('mousemove', moveDrag);
+    window.addEventListener('mouseup', endDrag);
+    calibCanvas.addEventListener('touchstart', startDrag, { passive: false });
+    calibCanvas.addEventListener('touchmove', moveDrag, { passive: false });
+    window.addEventListener('touchend', endDrag);
+
+    // Homografie berekening (8x8 Gauss-eliminatie)
+    function computeHomography(srcPts, dstPts) {
+      const A = [];
+      const b = [];
+      for (let i = 0; i < 4; i++) {
+        const { x, y } = srcPts[i];
+        const { x: u, y: v } = dstPts[i];
+        A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+        b.push(u);
+        A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+        b.push(v);
+      }
+      // Los A * h = b op
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        let maxRow = i;
+        for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[maxRow][i])) maxRow = k;
+        [A[i], A[maxRow]] = [A[maxRow], A[i]];
+        [b[i], b[maxRow]] = [b[maxRow], b[i]];
+        for (let k = i + 1; k < n; k++) {
+          const factor = A[k][i] / A[i][i];
+          for (let j = i; j < n; j++) A[k][j] -= factor * A[i][j];
+          b[k] -= factor * b[i];
+        }
+      }
+      const h = new Array(8);
+      for (let i = n - 1; i >= 0; i--) {
+        let sum = b[i];
+        for (let j = i + 1; j < n; j++) sum -= A[i][j] * h[j];
+        h[i] = sum / A[i][i];
+      }
+      return [
+        [h[0], h[1], h[2]],
+        [h[3], h[4], h[5]],
+        [h[6], h[7], 1]
+      ];
+    }
+
+    function applyH(H, x, y) {
+      const w = H[2][0] * x + H[2][1] * y + H[2][2];
+      return {
+        x: (H[0][0] * x + H[0][1] * y + H[0][2]) / w,
+        y: (H[1][0] * x + H[1][1] * y + H[1][2]) / w
+      };
+    }
+
+    document.getElementById('rectifyBtn').addEventListener('click', () => {
+      // Bepaal oriëntatie van referentie (staand of liggend op basis van getekende punten)
+      const topW = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
+      const leftH = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
+      const isLandscape = topW > leftH;
+
+      let refW = refType === 'card' ? 54.0 : 210.0;
+      let refH = refType === 'card' ? 85.6 : 297.0;
+      if (isLandscape && refW < refH) [refW, refH] = [refH, refW];
+      if (!isLandscape && refW > refH) [refW, refH] = [refH, refW];
+
+      pxPerMm = 5; // 5 px = 1 mm
+      // Homografie van foto naar genormaliseerde mm-ruimte (waar referentie op (0,0)-(refW, refH) ligt)
+      const dstRef = [
+        { x: 0, y: 0 },
+        { x: refW * pxPerMm, y: 0 },
+        { x: refW * pxPerMm, y: refH * pxPerMm },
+        { x: 0, y: refH * pxPerMm }
+      ];
+      const H_fwd = computeHomography(corners, dstRef);
+
+      // Bereken bounding box van de hele bronafbeelding in die platgetrokken ruimte
+      const imgCorners = [
+        applyH(H_fwd, 0, 0),
+        applyH(H_fwd, sourceImg.width, 0),
+        applyH(H_fwd, sourceImg.width, sourceImg.height),
+        applyH(H_fwd, 0, sourceImg.height)
+      ];
+      const minX = Math.max(-600, Math.min(...imgCorners.map(p => p.x)));
+      const minY = Math.max(-600, Math.min(...imgCorners.map(p => p.y)));
+      const maxX = Math.min(1800, Math.max(...imgCorners.map(p => p.x)));
+      const maxY = Math.min(2200, Math.max(...imgCorners.map(p => p.y)));
+
+      const outW = Math.round(maxX - minX);
+      const outH = Math.round(maxY - minY);
+      rectifiedCanvas.width = outW;
+      rectifiedCanvas.height = outH;
+
+      // Inverse homografie van output-canvas naar bronfoto
+      const shiftedDst = dstRef.map(p => ({ x: p.x - minX, y: p.y - minY }));
+      const H_inv = computeHomography(shiftedDst, corners);
+
+      const srcCan = document.createElement('canvas');
+      srcCan.width = sourceImg.width;
+      srcCan.height = sourceImg.height;
+      const srcCtx = srcCan.getContext('2d');
+      srcCtx.drawImage(sourceImg, 0, 0);
+      const srcData = srcCtx.getImageData(0, 0, srcCan.width, srcCan.height);
+
+      const outCtx = rectifiedCanvas.getContext('2d');
+      const outData = outCtx.createImageData(outW, outH);
+
+      for (let y = 0; y < outH; y++) {
+        for (let x = 0; x < outW; x++) {
+          const sp = applyH(H_inv, x, y);
+          const sx = Math.round(sp.x);
+          const sy = Math.round(sp.y);
+          const idx = (y * outW + x) * 4;
+          if (sx >= 0 && sx < srcCan.width && sy >= 0 && sy < srcCan.height) {
+            const sIdx = (sy * srcCan.width + sx) * 4;
+            outData.data[idx] = srcData.data[sIdx];
+            outData.data[idx + 1] = srcData.data[sIdx + 1];
+            outData.data[idx + 2] = srcData.data[sIdx + 2];
+            outData.data[idx + 3] = 255;
+          } else {
+            outData.data[idx] = 15;
+            outData.data[idx + 1] = 23;
+            outData.data[idx + 2] = 42;
+            outData.data[idx + 3] = 255;
+          }
+        }
+      }
+      outCtx.putImageData(outData, 0, 0);
+      seedPoint = null;
+      contourPointsMm = [];
+      document.getElementById('statusBadge').textContent = 'Gekalibreerd (1:1)';
+      goStep(3);
+    });
+
+    // Stap 3: Automatische omtrekdetectie op tikpunt (Region Growing + Radial Boundary)
+    const contourCanvas = document.getElementById('contourCanvas');
+    const ctCtx = contourCanvas.getContext('2d');
+    const threshSlider = document.getElementById('threshSlider');
+
+    threshSlider.addEventListener('input', () => {
+      document.getElementById('threshVal').textContent = threshSlider.value;
+      if (seedPoint) detectContour(seedPoint.x, seedPoint.y);
+    });
+
+    contourCanvas.addEventListener('click', (e) => {
+      const pos = getCanvasPos(contourCanvas, e);
+      seedPoint = pos;
+      detectContour(pos.x, pos.y);
+    });
+
+    document.getElementById('clearContourBtn').addEventListener('click', () => {
+      seedPoint = null;
+      contourPointsMm = [];
+      document.getElementById('widthMm').textContent = '— mm';
+      document.getElementById('heightMm').textContent = '— mm';
+      drawContourView();
+    });
+
+    function detectContour(sx, sy) {
+      const w = rectifiedCanvas.width;
+      const h = rectifiedCanvas.height;
+      const ctx = rectifiedCanvas.getContext('2d');
+      const img = ctx.getImageData(0, 0, w, h).data;
+      const tol = Number(threshSlider.value);
+
+      const ix = Math.round(sx);
+      const iy = Math.round(sy);
+      const sIdx = (iy * w + ix) * 4;
+      const r0 = img[sIdx], g0 = img[sIdx + 1], b0 = img[sIdx + 2];
+
+      // Flood fill vanuit het aangetikte punt binnen max straal van 60 mm
+      const maxR = Math.round(60 * pxPerMm);
+      const visited = new Uint8Array(w * h);
+      const stack = [ix, iy];
+      visited[iy * w + ix] = 1;
+      const boundaryPts = [];
+
+      while (stack.length > 0) {
+        const cy = stack.pop();
+        const cx = stack.pop();
+        let isEdge = false;
+
+        const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (const [dx, dy] of dirs) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 1 || nx >= w - 1 || ny < 1 || ny >= h - 1) { isEdge = true; continue; }
+          if (Math.hypot(nx - ix, ny - iy) > maxR) { isEdge = true; continue; }
+          const nPos = ny * w + nx;
+          if (visited[nPos]) continue;
+          const pIdx = nPos * 4;
+          const dist = Math.hypot(img[pIdx] - r0, img[pIdx + 1] - g0, img[pIdx + 2] - b0);
+          if (dist <= tol) {
+            visited[nPos] = 1;
+            stack.push(nx, ny);
+          } else {
+            isEdge = true;
+          }
+        }
+        if (isEdge) boundaryPts.push({ x: cx, y: cy });
+      }
+
+      if (boundaryPts.length < 12) return;
+
+      // Sorteer randpunten op hoek rond zwaartepunt en maak vloeiend via 72 hoeksectoren
+      const cx = boundaryPts.reduce((s, p) => s + p.x, 0) / boundaryPts.length;
+      const cy = boundaryPts.reduce((s, p) => s + p.y, 0) / boundaryPts.length;
+      const sectors = 72;
+      const smoothPx = [];
+      for (let s = 0; s < sectors; s++) {
+        const a0 = -Math.PI + (s / sectors) * Math.PI * 2;
+        const a1 = -Math.PI + ((s + 1) / sectors) * Math.PI * 2;
+        let best = null;
+        let bestDist = -1;
+        for (const p of boundaryPts) {
+          const ang = Math.atan2(p.y - cy, p.x - cx);
+          if (ang >= a0 && ang < a1) {
+            const d = Math.hypot(p.x - cx, p.y - cy);
+            if (d > bestDist) { bestDist = d; best = p; }
+          }
+        }
+        if (best) smoothPx.push(best);
+      }
+
+      // Lichte moving-average smoothing voor een strakke snij-/printlijn
+      const finalPx = smoothPx.map((p, i) => {
+        const prev = smoothPx[(i - 1 + smoothPx.length) % smoothPx.length];
+        const next = smoothPx[(i + 1) % smoothPx.length];
+        return {
+          x: (prev.x + p.x + next.x) / 3,
+          y: (prev.y + p.y + next.y) / 3
+        };
+      });
+
+      const minX = Math.min(...finalPx.map(p => p.x));
+      const maxX = Math.max(...finalPx.map(p => p.x));
+      const minY = Math.min(...finalPx.map(p => p.y));
+      const maxY = Math.max(...finalPx.map(p => p.y));
+      const midX = (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+
+      const wMm = (maxX - minX) / pxPerMm;
+      const hMm = (maxY - minY) / pxPerMm;
+      document.getElementById('widthMm').textContent = `${wMm.toFixed(1)} mm`;
+      document.getElementById('heightMm').textContent = `${hMm.toFixed(1)} mm`;
+
+      contourPointsMm = finalPx.map(p => ({
+        x: (p.x - midX) / pxPerMm,
+        y: (p.y - midY) / pxPerMm
+      }));
+
+      drawContourView(finalPx);
+    }
+
+    function drawContourView(pxPts = null) {
+      contourCanvas.width = rectifiedCanvas.width;
+      contourCanvas.height = rectifiedCanvas.height;
+      ctCtx.drawImage(rectifiedCanvas, 0, 0);
+
+      if (seedPoint) {
+        ctCtx.fillStyle = '#38bdf8';
+        ctCtx.beginPath();
+        ctCtx.arc(seedPoint.x, seedPoint.y, 7, 0, Math.PI * 2);
+        ctCtx.fill();
+      }
+      if (pxPts && pxPts.length > 2) {
+        ctCtx.strokeStyle = '#10b981';
+        ctCtx.lineWidth = 4;
+        ctCtx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+        ctCtx.beginPath();
+        pxPts.forEach((p, i) => i === 0 ? ctCtx.moveTo(p.x, p.y) : ctCtx.lineTo(p.x, p.y));
+        ctCtx.closePath();
+        ctCtx.fill();
+        ctCtx.stroke();
+      }
+    }
+
+    // Stap 4: Opbouwen van het 1:1 A4 SVG-blad
+    document.getElementById('toExportBtn').addEventListener('click', () => {
+      if (contourPointsMm.length < 3) {
+        alert('Tik eerst op de teen in Stap 3 om de omtrek te bepalen.');
+        return;
+      }
+      const d = contourPointsMm.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(' ') + ' Z';
+      document.getElementById('svgContourPath').setAttribute('d', d);
+
+      const minX = Math.min(...contourPointsMm.map(p => p.x));
+      const maxX = Math.max(...contourPointsMm.map(p => p.x));
+      const minY = Math.min(...contourPointsMm.map(p => p.y));
+      const maxY = Math.max(...contourPointsMm.map(p => p.y));
+      const wMm = (maxX - minX).toFixed(1);
+      const hMm = (maxY - minY).toFixed(1);
+
+      document.getElementById('svgDimsText').textContent = `Breedte: ${wMm} mm | Lengte: ${hMm} mm`;
+
+      // Maatlijnen op het A4-blad
+      const dimG = document.getElementById('dimLines');
+      dimG.innerHTML = `
+        <line x1="${minX}" y1="${maxY + 6}" x2="${maxX}" y2="${maxY + 6}" stroke="#475569" stroke-width="0.3" />
+        <text x="0" y="${maxY + 11}" font-family="sans-serif" font-size="3.5" text-anchor="middle" fill="#0f172a">${wMm} mm</text>
+        <line x1="${maxX + 6}" y1="${minY}" x2="${maxX + 6}" y2="${maxY}" stroke="#475569" stroke-width="0.3" />
+        <text x="${maxX + 9}" y="1" font-family="sans-serif" font-size="3.5" text-anchor="start" fill="#0f172a">${hMm} mm</text>
+      `;
+      goStep(4);
+    });
+
+    document.getElementById('downloadSvgBtn').addEventListener('click', () => {
+      const svgEl = document.getElementById('a4Svg');
+      const clone = svgEl.cloneNode(true);
+      clone.setAttribute('width', '210mm');
+      clone.setAttribute('height', '297mm');
+      const xml = '<?xml version="1.0" encoding="UTF-8"?>
+' + new XMLSerializer().serializeToString(clone);
+      const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'teen-omtrek-1op1-A4.svg';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  </script>
+</body>
+</html>
