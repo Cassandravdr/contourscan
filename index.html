@@ -283,8 +283,8 @@
     <!-- STAP 1: FOTO / CAMERA -->
     <section id="step1" class="panel active">
       <div class="card">
-        <h2>Stap 1: Leg teen + referentie vast</h2>
-        <p>Leg je teen op een vlakke ondergrond naast een <strong>bankpas</strong> of op een <strong>A4-vel</strong>. Houd de telefoon recht erboven tot de waterpas groen is en zoom in om bolling te voorkomen.</p>
+        <h2>Stap 1: Leg stoma + pas vast</h2>
+        <p>Ga plat liggen en leg een <strong>bankpas</strong> (nummer afgedekt) vlak op de huid naast de stoma, zonder de stoma te raken. Houd de telefoon recht erboven tot de waterpas groen is en zoom in om bolling te voorkomen.</p>
 
         <div class="camera-box" id="cameraBox" style="display:none;">
           <video id="video" playsinline autoplay muted></video>
@@ -337,8 +337,8 @@
     <!-- STAP 3: OMTREK BEPALEN -->
     <section id="step3" class="panel">
       <div class="card">
-        <h2>Stap 3: Omtrek van de teen isoleren</h2>
-        <p>Tik op het midden van de teen voor automatische omtrekdetectie, of pas de drempelwaarde aan tot de groene lijn strak om de teen ligt.</p>
+        <h2>Stap 3: Omtrek van de stoma bepalen</h2>
+        <p>Tik op de stoma. Sleep daarna de witte punten precies op de rand bij de huid. Hulpmiddel, geen medisch meetinstrument: controleer de maat met je stomaverpleegkundige.</p>
 
         <canvas id="contourCanvas" class="work-canvas"></canvas>
 
@@ -346,6 +346,13 @@
           <span>Gevoeligheid</span>
           <input type="range" id="threshSlider" min="10" max="110" value="42" />
           <span id="threshVal">42</span>
+        </div>
+
+        <div class="slider-row">
+          <label for="marginSel">Extra ruimte voor knippen (rondom)</label>
+          <select id="marginSel">
+            <option value="0">0 mm</option><option value="1">1 mm</option><option value="2" selected>2 mm</option><option value="3">3 mm</option>
+          </select>
         </div>
 
         <div class="stats-grid">
@@ -393,6 +400,7 @@
             <!-- Omtrek pad (gecentreerd op A4) -->
             <g id="contourGroup" transform="translate(105, 165)">
               <path id="svgContourPath" d="" fill="rgba(14, 165, 233, 0.08)" stroke="#0284c7" stroke-width="0.6" stroke-linejoin="round" />
+              <path id="cutPath" d="" fill="none" stroke="#dc2626" stroke-width="0.3" stroke-dasharray="1.5,1" />
               <g id="dimLines"></g>
             </g>
           </svg>
@@ -938,12 +946,6 @@
       if (seedPoint) detectContour(seedPoint.x, seedPoint.y);
     });
 
-    contourCanvas.addEventListener('click', (e) => {
-      const pos = getCanvasPos(contourCanvas, e);
-      seedPoint = pos;
-      detectContour(pos.x, pos.y);
-    });
-
     document.getElementById('clearContourBtn').addEventListener('click', () => {
       seedPoint = null;
       contourPointsMm = [];
@@ -953,109 +955,96 @@
       drawContourView();
     });
 
-    function detectContour(sx, sy) {
-      const w = rectifiedCanvas.width;
-      const h = rectifiedCanvas.height;
-      const ctx = rectifiedCanvas.getContext('2d');
-      const img = ctx.getImageData(0, 0, w, h).data;
-      const tol = Number(threshSlider.value);
-
-      const ix = Math.round(sx);
-      const iy = Math.round(sy);
-      const sIdx = (iy * w + ix) * 4;
-      const r0 = img[sIdx], g0 = img[sIdx + 1], b0 = img[sIdx + 2];
-
-      // Flood fill vanuit het aangetikte punt binnen max straal van 60 mm
-      const maxR = Math.round(60 * pxPerMm);
-      const visited = new Uint8Array(w * h);
-      const stack = [ix, iy];
-      visited[iy * w + ix] = 1;
-      const boundaryPts = [];
-
-      while (stack.length > 0) {
-        const cy = stack.pop();
-        const cx = stack.pop();
-        let isEdge = false;
-
-        const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-        for (const [dx, dy] of dirs) {
-          const nx = cx + dx;
-          const ny = cy + dy;
-          if (nx < 1 || nx >= w - 1 || ny < 1 || ny >= h - 1) { isEdge = true; continue; }
-          if (Math.hypot(nx - ix, ny - iy) > maxR) { isEdge = true; continue; }
-          const nPos = ny * w + nx;
-          if (visited[nPos]) continue;
-          const pIdx = nPos * 4;
-          const dist = Math.hypot(img[pIdx] - r0, img[pIdx + 1] - g0, img[pIdx + 2] - b0);
-          if (dist <= tol) {
-            visited[nPos] = 1;
-            stack.push(nx, ny);
-          } else {
-            isEdge = true;
+    // Omtrek rond het tikpunt; glansplekken en de opening binnenin worden opgevuld
+    function findOutline(img, w, h, ix, iy, tol, maxR) {
+      // Kleur telt zwaarder dan helderheid, zodat schaduw minder stoort
+      const feat = i => [(img[i] + img[i + 1] + img[i + 2]) / 6, img[i] - img[i + 1], (img[i] + img[i + 1]) / 2 - img[i + 2]];
+      const ref = [0, 0, 0];
+      let n = 0;
+      for (let y = Math.max(0, iy - 4); y <= Math.min(h - 1, iy + 4); y++)
+        for (let x = Math.max(0, ix - 4); x <= Math.min(w - 1, ix + 4); x++) {
+          feat((y * w + x) * 4).forEach((v, k) => ref[k] += v); n++;
+        }
+      ref.forEach((v, k) => ref[k] = v / n);
+      const size = 2 * maxR + 3, x0 = ix - maxR - 1, y0 = iy - maxR - 1;
+      const mask = new Uint8Array(size * size); // 1 = gevonden, 2 = buitenkant
+      const match = (x, y) => {
+        if (x < 0 || y < 0 || x >= w || y >= h || Math.hypot(x - ix, y - iy) > maxR) return false;
+        const f = feat((y * w + x) * 4);
+        return Math.hypot(f[0] - ref[0], f[1] - ref[1], f[2] - ref[2]) <= tol;
+      };
+      const flood = (start, value, ok) => {
+        const stack = [start];
+        mask[start] = value;
+        while (stack.length) {
+          const i = stack.pop(), x = i % size;
+          for (const j of [x > 0 ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) {
+            if (j >= 0 && j < mask.length && !mask[j] && ok(j)) { mask[j] = value; stack.push(j); }
           }
         }
-        if (isEdge) boundaryPts.push({ x: cx, y: cy });
-      }
-
-      if (boundaryPts.length < 12) return;
-
-      // Sorteer randpunten op hoek rond zwaartepunt en maak vloeiend via 72 hoeksectoren
-      const cx = boundaryPts.reduce((s, p) => s + p.x, 0) / boundaryPts.length;
-      const cy = boundaryPts.reduce((s, p) => s + p.y, 0) / boundaryPts.length;
-      const sectors = 72;
-      const smoothPx = [];
-      for (let s = 0; s < sectors; s++) {
-        const a0 = -Math.PI + (s / sectors) * Math.PI * 2;
-        const a1 = -Math.PI + ((s + 1) / sectors) * Math.PI * 2;
-        let best = null;
-        let bestDist = -1;
-        for (const p of boundaryPts) {
-          const ang = Math.atan2(p.y - cy, p.x - cx);
-          if (ang >= a0 && ang < a1) {
-            const d = Math.hypot(p.x - cx, p.y - cy);
-            if (d > bestDist) { bestDist = d; best = p; }
-          }
+      };
+      flood((maxR + 1) * size + maxR + 1, 1, j => match(x0 + j % size, y0 + ((j / size) | 0)));
+      flood(0, 2, () => true);
+      let sx = 0, sy = 0, count = 0;
+      for (let i = 0; i < mask.length; i++) if (mask[i] !== 2) { sx += i % size; sy += (i / size) | 0; count++; }
+      if (count < 100) return null;
+      const cx = sx / count, cy = sy / count, pts = [];
+      for (let s = 0; s < 36; s++) {
+        const a = s / 36 * Math.PI * 2;
+        let r = maxR * 2;
+        for (; r > 0; r -= 0.5) {
+          const x = Math.round(cx + r * Math.cos(a)), y = Math.round(cy + r * Math.sin(a));
+          if (x >= 0 && y >= 0 && x < size && y < size && mask[y * size + x] !== 2) break;
         }
-        if (best) smoothPx.push(best);
+        pts.push({ x: x0 + cx + r * Math.cos(a), y: y0 + cy + r * Math.sin(a) });
       }
-
-      // Lichte moving-average smoothing voor een strakke snij-/printlijn
-      const finalPx = smoothPx.map((p, i) => {
-        const prev = smoothPx[(i - 1 + smoothPx.length) % smoothPx.length];
-        const next = smoothPx[(i + 1) % smoothPx.length];
-        return {
-          x: (prev.x + p.x + next.x) / 3,
-          y: (prev.y + p.y + next.y) / 3
-        };
-      });
-
-      const minX = Math.min(...finalPx.map(p => p.x));
-      const maxX = Math.max(...finalPx.map(p => p.x));
-      const minY = Math.min(...finalPx.map(p => p.y));
-      const maxY = Math.max(...finalPx.map(p => p.y));
-      const midX = (minX + maxX) / 2;
-      const midY = (minY + maxY) / 2;
-
-      const wMm = (maxX - minX) / pxPerMm;
-      const hMm = (maxY - minY) / pxPerMm;
-      document.getElementById('widthMm').textContent = `${wMm.toFixed(1)} mm`;
-      document.getElementById('heightMm').textContent = `${hMm.toFixed(1)} mm`;
-
-      contourPointsMm = finalPx.map(p => ({
-        x: (p.x - midX) / pxPerMm,
-        y: (p.y - midY) / pxPerMm
-      }));
-
-      lastContourPx = finalPx;
-      drawContourView(finalPx);
+      return pts;
     }
+
+    function detectContour(sx, sy) {
+      const w = rectifiedCanvas.width, h = rectifiedCanvas.height;
+      const img = rectifiedCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+      const pts = findOutline(img, w, h, Math.round(sx), Math.round(sy), Number(threshSlider.value), 60 * pxPerMm);
+      if (pts) setContour(pts);
+    }
+
+    function setContour(pts) {
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      document.getElementById('widthMm').textContent = `${((maxX - minX) / pxPerMm).toFixed(1)} mm`;
+      document.getElementById('heightMm').textContent = `${((maxY - minY) / pxPerMm).toFixed(1)} mm`;
+      contourPointsMm = pts.map(p => ({ x: (p.x - (minX + maxX) / 2) / pxPerMm, y: (p.y - (minY + maxY) / 2) / pxPerMm }));
+      lastContourPx = pts;
+      drawContourView(pts);
+    }
+
+    let dragPoint = -1;
+    const screenScale = () => contourCanvas.width / (contourCanvas.getBoundingClientRect().width || contourCanvas.width);
+    contourCanvas.addEventListener('pointerdown', (e) => {
+      const pos = getCanvasPos(contourCanvas, e);
+      if (!lastContourPx) { seedPoint = pos; detectContour(pos.x, pos.y); return; }
+      let min = 22 * screenScale();
+      dragPoint = -1;
+      lastContourPx.forEach((p, i) => {
+        const d = Math.hypot(p.x - pos.x, p.y - pos.y);
+        if (d < min) { min = d; dragPoint = i; }
+      });
+      if (dragPoint !== -1) contourCanvas.setPointerCapture(e.pointerId);
+    });
+    contourCanvas.addEventListener('pointermove', (e) => {
+      if (dragPoint === -1 || !lastContourPx) return;
+      const pts = lastContourPx.slice();
+      pts[dragPoint] = getCanvasPos(contourCanvas, e);
+      setContour(pts);
+    });
+    ['pointerup', 'pointercancel'].forEach(t => contourCanvas.addEventListener(t, () => dragPoint = -1));
 
     function drawContourView(pxPts = null) {
       contourCanvas.width = rectifiedCanvas.width;
       contourCanvas.height = rectifiedCanvas.height;
       ctCtx.drawImage(rectifiedCanvas, 0, 0);
 
-      if (seedPoint) {
+      if (seedPoint && !pxPts) {
         ctCtx.fillStyle = '#38bdf8';
         ctCtx.beginPath();
         ctCtx.arc(seedPoint.x, seedPoint.y, 7, 0, Math.PI * 2);
@@ -1063,20 +1052,22 @@
       }
       if (pxPts && pxPts.length > 2) {
         ctCtx.strokeStyle = '#10b981';
-        ctCtx.lineWidth = 4;
+        ctCtx.lineWidth = 1.5 * screenScale();
         ctCtx.fillStyle = 'rgba(16, 185, 129, 0.22)';
         ctCtx.beginPath();
         pxPts.forEach((p, i) => i === 0 ? ctCtx.moveTo(p.x, p.y) : ctCtx.lineTo(p.x, p.y));
         ctCtx.closePath();
         ctCtx.fill();
         ctCtx.stroke();
+        ctCtx.fillStyle = '#fff';
+        pxPts.forEach(p => { ctCtx.beginPath(); ctCtx.arc(p.x, p.y, 3 * screenScale(), 0, Math.PI * 2); ctCtx.fill(); });
       }
     }
 
     // Stap 4: Opbouwen van het 1:1 A4 SVG-blad
     document.getElementById('toExportBtn').addEventListener('click', () => {
       if (contourPointsMm.length < 3) {
-        alert('Tik eerst op de teen in Stap 3 om de omtrek te bepalen.');
+        alert('Tik eerst op de stoma in Stap 3 om de omtrek te bepalen.');
         return;
       }
       const d = contourPointsMm.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(' ') + ' Z';
@@ -1099,6 +1090,15 @@
         <line x1="${maxX + 6}" y1="${minY}" x2="${maxX + 6}" y2="${maxY}" stroke="#475569" stroke-width="0.3" />
         <text x="${maxX + 9}" y="1" font-family="sans-serif" font-size="3.5" text-anchor="start" fill="#0f172a">${hMm} mm</text>
       `;
+      const m = Number(document.getElementById('marginSel').value);
+      const P = contourPointsMm, N = P.length;
+      const cut = P.map((p, i) => {
+        const a = P[(i + N - 1) % N], b = P[(i + 1) % N];
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return `${(p.x + m * (b.y - a.y) / len).toFixed(2)} ${(p.y - m * (b.x - a.x) / len).toFixed(2)}`;
+      });
+      document.getElementById('cutPath').setAttribute('d', m ? `M ${cut.join(' L ')} Z` : '');
+      document.getElementById('svgDimsText').textContent += ` | Rood: +${m} mm`;
       goStep(4);
     });
 
@@ -1112,7 +1112,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'teen-omtrek-1op1-A4.svg';
+      a.download = 'stoma-sjabloon-1op1-A4.svg';
       a.click();
       URL.revokeObjectURL(url);
     });
